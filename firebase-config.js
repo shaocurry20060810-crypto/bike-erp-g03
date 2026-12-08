@@ -3,10 +3,10 @@
 //  從 Firebase 主控台 → 專案設定 → 你的應用程式 複製過來，換掉下面這段
 // =====================================================================
 export const firebaseConfig = {
-  apiKey: "AIzaSyD8cnbThjgF7OxTRdE1K2Y6wkBoD_3_1fA",
-  authDomain: "bike-erp-test.firebaseapp.com",
-  projectId: "bike-erp-test",
-  storageBucket: "bike-erp-test.firebasestorage.app",
-  messagingSenderId: "797966579197",
-  appId: "1:797966579197:web:c066cff3c0b27dc1ab9594"
+  apiKey: "AIzaSyBcuq6pIjBoV4X8MDYcw1Ie5tVWnE3xZp0",
+  authDomain: "bike-erp-g03-d64ce.firebaseapp.com",
+  projectId: "bike-erp-g03-d64ce",
+  storageBucket: "bike-erp-g03-d64ce.firebasestorage.app",
+  messagingSenderId: "943727420046",
+  appId: "1:943727420046:web:a6215f23587d2565ba1fdf"
 };
