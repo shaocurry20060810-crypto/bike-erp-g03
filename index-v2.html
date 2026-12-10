@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>產品主檔｜自行車零件廠 ERP</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  .toolbar {
+    display: flex;
+    gap: 12px;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    margin-bottom: 12px;
+  }
+  .toolbar > div {
+    min-width: 200px;
+  }
+  .actions-bar {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    align-items: center;
+    margin-top: 12px;
+  }
+  .actions-bar button {
+    margin: 0;
+  }
+  td.num, th.num {
+    text-align: right;
+  }
+  .muted {
+    color: #5b6475;
+    font-size: 14px;
+  }
+</style>
+</head>
+<body class="loading">
+<header id="appHeader"></header>
+<main>
+  <section class="card">
+    <h2 id="formTitle">新增產品</h2>
+    <div class="row">
+      <div>
+        <label for="pCode">料號 *</label>
+        <input id="pCode" placeholder="例如 DRV-001">
+      </div>
+      <div>
+        <label for="pName">品名 *</label>
+        <input id="pName" placeholder="例如 鋁合金大盤 52T">
+      </div>
+      <div>
+        <label for="pUnit">單位 *</label>
+        <input id="pUnit" list="unitOptions" placeholder="例如 個、組、對">
+        <datalist id="unitOptions">
+          <option value="個"></option>
+          <option value="組"></option>
+          <option value="對"></option>
+          <option value="支"></option>
+          <option value="條"></option>
+          <option value="片"></option>
+          <option value="套"></option>
+        </datalist>
+      </div>
+    </div>
+
+    <div class="row">
+      <div>
+        <label for="pStdCost">標準成本 *</label>
+        <input id="pStdCost" type="number" min="0" step="any" value="0">
+      </div>
+      <div>
+        <label for="pSafety">安全庫存 *</label>
+        <input id="pSafety" type="number" min="0" step="any" value="0">
+      </div>
+    </div>
+
+    <div class="actions-bar">
+      <button id="btnSave" type="button">儲存產品</button>
+      <button id="btnCancel" class="secondary hidden" type="button">取消修改</button>
+      <button id="btnLogoutPage" class="secondary" type="button">登出／回登入頁</button>
+    </div>
+    <div id="formMsg" class="msg"></div>
+  </section>
+
+  <section class="card">
+    <h2>產品主檔清單</h2>
+    <div class="toolbar">
+      <div style="flex: 1;">
+        <label for="qKeyword">搜尋（料號、品名、單位）</label>
+        <input id="qKeyword" placeholder="輸入關鍵字篩選">
+      </div>
+    </div>
+    <p id="countText" class="muted"></p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>料號</th>
+            <th>品名</th>
+            <th>單位</th>
+            <th class="num">標準成本</th>
+            <th class="num">安全庫存</th>
+            <th>最後修改者</th>
+            <th>操作</th>
+          </tr>
+        </thead>
+        <tbody id="list"></tbody>
+      </table>
+    </div>
+    <div id="listMsg" class="msg"></div>
+  </section>
+</main>
+
+<script type="module">
+import {
+  requirePage, setData, listData, getData, deleteData,
+  showMsg, esc, errorText, logout
+} from "./common.js";
+
+// 1. 頁面守門員：保留登入、權限與上方選單／登出機制
+await requirePage({ roles: null });
+
+const $ = id => document.getElementById(id);
+let products = [];
+let editingCode = null;
+
+function resetForm() {
+  editingCode = null;
+  $("formTitle").textContent = "新增產品";
+  $("btnSave").textContent = "儲存產品";
+  $("btnCancel").classList.add("hidden");
+  $("pCode").disabled = false;
+  $("pCode").value = "";
+  $("pName").value = "";
+  $("pUnit").value = "個";
+  $("pStdCost").value = 0;
+  $("pSafety").value = 0;
+}
+
+function startEdit(code) {
+  const item = products.find(p => (p.code || p.id) === code);
+  if (!item) return;
+  editingCode = code;
+  $("formTitle").textContent = `修改產品：${code}`;
+  $("btnSave").textContent = "儲存修改";
+  $("btnCancel").classList.remove("hidden");
+  $("pCode").value = item.code || item.id;
+  $("pCode").disabled = true;
+  $("pName").value = item.name || "";
+  $("pUnit").value = item.unit || "";
+  $("pStdCost").value = item.stdCost ?? 0;
+  $("pSafety").value = item.safety ?? 0;
+  $("formMsg").className = "msg";
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+function renderList() {
+  const keyword = $("qKeyword").value.trim().toLowerCase();
+  const filtered = products.filter(p => {
+    const code = String(p.code || p.id || "");
+    const hay = [code, p.name, p.unit].join(" ").toLowerCase();
+    return !keyword || hay.includes(keyword);
+  });
+
+  $("countText").textContent = `共 ${filtered.length} 筆產品`;
+
+  $("list").innerHTML = filtered.map(p => {
+    const code = p.code || p.id;
+    const stdCost = Number(p.stdCost ?? 0);
+    const safety = Number(p.safety ?? 0);
+    return `
+      <tr>
+        <td>${esc(code)}</td>
+        <td>${esc(p.name || "")}</td>
+        <td>${esc(p.unit || "")}</td>
+        <td class="num">${stdCost.toLocaleString()}</td>
+        <td class="num">${safety.toLocaleString()}</td>
+        <td>${esc(p.updatedBy || p.createdBy || "")}</td>
+        <td>
+          <button class="small" data-edit="${esc(code)}">修改</button>
+          <button class="small danger" data-del="${esc(code)}">刪除</button>
+        </td>
+      </tr>
+    `;
+  }).join("") || `<tr><td colspan="7">目前沒有符合的產品資料</td></tr>`;
+
+  document.querySelectorAll("[data-edit]").forEach(btn => {
+    btn.onclick = () => startEdit(btn.dataset.edit);
+  });
+
+  document.querySelectorAll("[data-del]").forEach(btn => {
+    btn.onclick = async () => {
+      const code = btn.dataset.del;
+      if (!confirm(`確定要刪除料號「${code}」嗎？`)) return;
+      try {
+        await deleteData("products", code);
+        showMsg("listMsg", `已刪除產品 ${code}`, "ok");
+        if (editingCode === code) resetForm();
+        await loadProducts();
+      } catch (err) {
+        showMsg("listMsg", errorText(err), "err");
+      }
+    };
+  });
+}
+
+async function loadProducts() {
+  try {
+    products = await listData("products", "code");
+    renderList();
+  } catch (err) {
+    showMsg("listMsg", errorText(err), "err");
+  }
+}
+
+$("btnSave").onclick = async () => {
+  const code = $("pCode").value.trim().toUpperCase();
+  const name = $("pName").value.trim();
+  const unit = $("pUnit").value.trim();
+  const stdCost = Number($("pStdCost").value);
+  const safety = Number($("pSafety").value);
+
+  if (!code || !name || !unit) {
+    return showMsg("formMsg", "料號、品名與單位為必填欄位", "err");
+  }
+  if (!/^[A-Z0-9-]+$/.test(code)) {
+    return showMsg("formMsg", "料號只能使用英文字母、數字與「-」", "err");
+  }
+  if (!Number.isFinite(stdCost) || stdCost < 0 || !Number.isFinite(safety) || safety < 0) {
+    return showMsg("formMsg", "標準成本與安全庫存必須為大於或等於 0 的數字", "err");
+  }
+
+  try {
+    if (!editingCode) {
+      const existing = await getData("products", code);
+      if (existing) {
+        return showMsg("formMsg", `料號「${code}」已存在，不可重複新增；若要變更請點選清單中的「修改」`, "err");
+      }
+    }
+
+    await setData("products", code, {
+      code,
+      name,
+      unit,
+      stdCost,
+      safety
+    });
+
+    showMsg("formMsg", `${editingCode ? "已修改" : "已新增"}產品 ${code}（${name}）`, "ok");
+    resetForm();
+    await loadProducts();
+  } catch (err) {
+    showMsg("formMsg", errorText(err), "err");
+  }
+};
+
+$("btnCancel").onclick = () => {
+  $("formMsg").className = "msg";
+  resetForm();
+};
+
+$("btnLogoutPage").onclick = () => {
+  logout();
+};
+
+$("qKeyword").oninput = renderList;
+
+resetForm();
+await loadProducts();
+</script>
+</body>
+</html>
