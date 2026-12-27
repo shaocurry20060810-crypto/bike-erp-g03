@@ -14,6 +14,7 @@
     <div class="row">
       <div><label for="oNo">訂單編號 *</label><input id="oNo" placeholder="ORD-001"></div>
       <div><label for="oCust">客戶 *</label><select id="oCust"></select></div>
+      <div><label for="oDue">預交日期 *</label><input id="oDue" type="date"></div>
       <div><label for="oStatus">狀態</label>
         <select id="oStatus">
           <option value="pending">待確認</option>
@@ -26,10 +27,11 @@
     <div class="row">
       <div><label for="oProd">產品料號</label><select id="oProd"></select></div>
       <div><label for="oQty">數量</label><input id="oQty" type="number" min="1" value="1"></div>
+      <div><label for="oPrice">接單單價（元）</label><input id="oPrice" type="number" min="0" value="0"></div>
       <div style="align-self:flex-end"><button id="btnAddItem" type="button" class="secondary">加入明細</button></div>
     </div>
     <div class="table-wrap"><table>
-      <thead><tr><th>料號</th><th>品名</th><th>數量</th><th>單價</th><th>小計</th><th></th></tr></thead>
+      <thead><tr><th>料號</th><th>品名</th><th>數量</th><th>接單單價</th><th>小計</th><th></th></tr></thead>
       <tbody id="itemsBody"><tr><td colspan="6">尚未加入明細</td></tr></tbody>
     </table></div>
     <p id="totalText">合計：0 元</p>
@@ -42,7 +44,7 @@
   <section class="card">
     <h2>訂單清單</h2>
     <div class="table-wrap"><table>
-      <thead><tr><th>單號</th><th>客戶</th><th>明細</th><th>金額</th><th>狀態</th><th>修改者</th><th></th></tr></thead>
+      <thead><tr><th>單號</th><th>客戶</th><th>預交日期</th><th>明細（含接單單價）</th><th>金額</th><th>狀態</th><th>修改者</th><th></th></tr></thead>
       <tbody id="list"></tbody>
     </table></div>
   </section>
@@ -54,6 +56,16 @@ await requirePage({ roles: ["admin", "sales", "production"] });
 const $ = id => document.getElementById(id);
 const STATUS_MAP = { pending: "待確認", confirmed: "已確認", shipped: "已出貨", cancelled: "已取消" };
 let customers = [], products = [], items = [];
+
+// 預設預交日期為 7 天後
+const defaultDue = new Date();
+defaultDue.setDate(defaultDue.getDate() + 7);
+$("oDue").value = defaultDue.toISOString().slice(0, 10);
+
+function syncProductPrice() {
+  const p = products.find(x => x.code === $("oProd").value);
+  if (p) $("oPrice").value = Number(p.price || 0);
+}
 
 function renderItems() {
   if (!items.length) {
@@ -73,21 +85,23 @@ function renderItems() {
 async function load() {
   [customers, products] = await Promise.all([listData("customers", "code"), listData("products", "code")]);
   $("oCust").innerHTML = customers.map(c => `<option value="${esc(c.id)}">${esc(c.code)} - ${esc(c.name)}</option>`).join("");
-  $("oProd").innerHTML = products.map(p => `<option value="${esc(p.code)}">${esc(p.code)} - ${esc(p.name)}（$${Number(p.price || 0)}）</option>`).join("");
+  $("oProd").innerHTML = products.map(p => `<option value="${esc(p.code)}">${esc(p.code)} - ${esc(p.name)}（定價 $${Number(p.price || 0)}）</option>`).join("");
+  syncProductPrice();
 
   const orders = await listData("orders", "code");
   $("list").innerHTML = orders.map(o => {
-    const summary = (o.items || []).map(i => `${i.sku}×${i.qty}`).join("、");
+    const summary = (o.items || []).map(i => `${i.sku}×${i.qty}（$${Number(i.price || 0).toLocaleString()}）`).join("、");
     return `<tr>
       <td>${esc(o.code || o.id)}</td>
       <td>${esc(o.customerName || o.customerId)}</td>
+      <td>${esc(o.dueDate || "-")}</td>
       <td>${esc(summary)}</td>
       <td>${Number(o.totalAmount || 0).toLocaleString()}</td>
       <td>${esc(STATUS_MAP[o.status] || o.status || "待確認")}</td>
       <td>${esc(o.updatedBy || o.createdBy || "")}</td>
       <td><button type="button" class="small danger" data-del="${esc(o.id)}">刪除</button></td>
     </tr>`;
-  }).join("") || '<tr><td colspan="7">目前沒有訂單</td></tr>';
+  }).join("") || '<tr><td colspan="8">目前沒有訂單</td></tr>';
 
   document.querySelectorAll("[data-del]").forEach(b => b.onclick = async () => {
     if (!confirm("確定刪除此訂單？")) return;
@@ -96,12 +110,14 @@ async function load() {
   });
 }
 
+$("oProd").onchange = syncProductPrice;
+
 $("btnAddItem").onclick = () => {
   const sku = $("oProd").value;
   const qty = Number($("oQty").value || 0);
+  const price = Number($("oPrice").value || 0);
   const p = products.find(x => x.code === sku);
-  if (!p || qty <= 0) return showMsg("msg", "請選產品並輸入正確數量", "err");
-  const price = Number(p.price || 0);
+  if (!p || qty <= 0 || price < 0) return showMsg("msg", "請選產品並輸入正確的數量與接單單價", "err");
   items.push({ sku, name: p.name, qty, price, subtotal: qty * price });
   renderItems();
 };
@@ -109,13 +125,16 @@ $("btnAddItem").onclick = () => {
 $("btnSave").onclick = async () => {
   const code = $("oNo").value.trim().toUpperCase();
   const customerId = $("oCust").value;
-  if (!code || !customerId || !items.length) return showMsg("msg", "訂單編號、客戶與至少一筆明細必填", "err");
+  const dueDate = $("oDue").value;
+  if (!code || !customerId || !dueDate || !items.length) {
+    return showMsg("msg", "訂單編號、客戶、預交日期與至少一筆明細必填", "err");
+  }
   const cust = customers.find(c => c.id === customerId);
   const totalAmount = items.reduce((a, b) => a + b.subtotal, 0);
   try {
     await setData("orders", code, {
       code, customerId, customerName: cust?.name || customerId,
-      status: $("oStatus").value, note: $("oNote").value.trim(), items, totalAmount
+      dueDate, status: $("oStatus").value, note: $("oNote").value.trim(), items, totalAmount
     });
     showMsg("msg", `已儲存訂單 ${code}`, "ok");
     items = []; renderItems(); $("oNo").value = ""; $("oNote").value = "";
