@@ -19,7 +19,10 @@
   </section>
 </main>
 <script type="module">
-import { requirePage, listData, showMsg, esc, errorText } from "./common.js";
+import {
+  requirePage, listData, getData, setData, updateData, deleteData,
+  showMsg, esc, errorText
+} from "./common.js";
 await requirePage();
 try {
   const rows = await listData("orders");
