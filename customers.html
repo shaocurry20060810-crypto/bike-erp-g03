@@ -45,16 +45,20 @@ async function load() {
         <td><button class="small danger" data-del="${esc(c.id)}">刪除</button></td></tr>`).join("")
       || '<tr><td colspan="5">目前沒有資料</td></tr>';
     document.querySelectorAll("[data-del]").forEach(btn => {
-      btn.onclick = async () => {
-        if (!confirm("確定要刪除這筆客戶嗎？")) return;
-        try { await deleteData("customers", btn.dataset.del); load(); }
-        catch (err) { showMsg("msg", errorText(err), "err"); }
-      };
-    });
-  } catch (err) {
-    showMsg("msg", errorText(err), "err");
-  }
-}
+  btn.onclick = async () => {
+    const cid = btn.dataset.del;
+    try {
+      const existingOrders = await listData("orders");
+      const hasOrder = existingOrders.some(o => o.customerId === cid);
+      if (hasOrder) {
+        return showMsg("msg", "此客戶已有訂單紀錄，無法直接刪除", "err");
+      }
+      if (!confirm("確定要刪除這筆客戶嗎？")) return;
+      await deleteData("customers", cid);
+      load();
+    } catch (err) { showMsg("msg", errorText(err), "err"); }
+  };
+});
 
 document.getElementById("btnAdd").onclick = async () => {
   const code = document.getElementById("cCode").value.trim().toUpperCase();
