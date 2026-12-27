@@ -257,7 +257,7 @@ async function load() {
   [customers, products, orders] = await Promise.all([
     listData("customers", "code"),
     listData("products", "code"),
-    listData("orders", "code")
+    listData("orders")
   ]);
 
   $("oCust").innerHTML = customers.map(c =>
