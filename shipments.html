@@ -13,7 +13,7 @@
     <h2>建立出貨單</h2>
     <div class="row">
       <div><label for="sNo">出貨單號 *</label><input id="sNo" placeholder="SH-001"></div>
-      <div><label for="sOrder">對應訂單 *</label><select id="sOrder"></select></div>
+      <div><label for="sOrder">對應訂單（已接單）*</label><select id="sOrder"></select></div>
       <div><label for="sCarrier">物流／備註</label><input id="sCarrier" placeholder="新竹物流 / 車號"></div>
     </div>
     <button id="btnShip" type="button">確認出貨（扣庫存＋標記已出貨）</button>
@@ -35,9 +35,9 @@ let orders = [];
 
 async function load() {
   orders = await listData("orders", "code");
-  const openOrders = orders.filter(o => o.status !== "shipped" && o.status !== "cancelled");
+  const openOrders = orders.filter(o => o.status === "booked");
   $("sOrder").innerHTML = openOrders.map(o =>
-    `<option value="${esc(o.id)}">${esc(o.code || o.id)} - ${esc(o.customerName || o.customerId)}（$${Number(o.totalAmount || 0)}）</option>`
+    `<option value="${esc(o.id)}">${esc(o.code || o.id)} - ${esc(o.customerName || o.customerId)}（$${Number(o.totalAmount || 0).toLocaleString()}）</option>`
   ).join("") || '<option value="">沒有可出貨訂單</option>';
 
   const rows = await listData("shipments", "code");
@@ -54,11 +54,18 @@ $("btnShip").onclick = async () => {
   try {
     const order = await getData("orders", orderId);
     if (!order) return showMsg("msg", "找不到訂單", "err");
-    for (const it of order.items || []) {
+    if (order.status !== "booked") return showMsg("msg", "此訂單不是「已接單」狀態，無法出貨", "err");
+
+    for (const it of (order.items || [])) {
       const p = await getData("products", it.sku);
       if (!p) return showMsg("msg", `找不到產品 ${it.sku}`, "err");
       const nextStock = Number(p.stock || 0) - Number(it.qty || 0);
       if (nextStock < 0) return showMsg("msg", `${it.sku} 庫存不足（現存 ${p.stock || 0}）`, "err");
+    }
+
+    for (const it of (order.items || [])) {
+      const p = await getData("products", it.sku);
+      const nextStock = Number(p.stock || 0) - Number(it.qty || 0);
       await setData("products", it.sku, { stock: nextStock });
       await setData("inventory_logs", `${code}-${it.sku}`, {
         sku: it.sku, type: "銷貨出庫", diff: -Number(it.qty || 0), refNo: code, note: orderId
