@@ -8,7 +8,6 @@
 <!--
   客戶主檔（範例功能頁）：新增、列出、刪除客戶
   集合名稱：customers｜文件編號：客戶編號（例如 C001），所以編號不會重複
-  可以參考這個檔案，請 AI 做出產品主檔、訂單等其他功能頁
 -->
 </head>
 <body class="loading">
@@ -33,32 +32,42 @@
 <script type="module">
 import { requirePage, setData, listData, deleteData, showMsg, esc, errorText } from "./common.js";
 
-// 這一頁：所有已核准的人都能用；只想給某些角色用，就改成 requirePage({ roles: ["admin", "sales"] })
 await requirePage();
 
 async function load() {
   try {
     const rows = await listData("customers", "code");
     document.getElementById("list").innerHTML = rows.map(c => `
-      <tr><td>${esc(c.code)}</td><td>${esc(c.name)}</td><td>${esc(c.phone)}</td>
-        <td>${esc(c.updatedBy || c.createdBy)}</td>
-        <td><button class="small danger" data-del="${esc(c.id)}">刪除</button></td></tr>`).join("")
+      <tr>
+        <td>${esc(c.code || c.id || "")}</td>
+        <td>${esc(c.name || "")}</td>
+        <td>${esc(c.phone || "")}</td>
+        <td>${esc(c.updatedBy || c.createdBy || "")}</td>
+        <td><button class="small danger" data-del="${esc(c.id)}">刪除</button></td>
+      </tr>`).join("")
       || '<tr><td colspan="5">目前沒有資料</td></tr>';
+
     document.querySelectorAll("[data-del]").forEach(btn => {
-  btn.onclick = async () => {
-    const cid = btn.dataset.del;
-    try {
-      const existingOrders = await listData("orders");
-      const hasOrder = existingOrders.some(o => o.customerId === cid);
-      if (hasOrder) {
-        return showMsg("msg", "此客戶已有訂單紀錄，無法直接刪除", "err");
-      }
-      if (!confirm("確定要刪除這筆客戶嗎？")) return;
-      await deleteData("customers", cid);
-      load();
-    } catch (err) { showMsg("msg", errorText(err), "err"); }
-  };
-});
+      btn.onclick = async () => {
+        const cid = btn.dataset.del;
+        try {
+          const existingOrders = await listData("orders");
+          const hasOrder = existingOrders.some(o => o.customerId === cid);
+          if (hasOrder) {
+            return showMsg("msg", "此客戶已有訂單紀錄，無法直接刪除", "err");
+          }
+          if (!confirm("確定要刪除這筆客戶嗎？")) return;
+          await deleteData("customers", cid);
+          await load();
+        } catch (err) {
+          showMsg("msg", errorText(err), "err");
+        }
+      };
+    });
+  } catch (err) {
+    showMsg("msg", errorText(err), "err");
+  }
+}
 
 document.getElementById("btnAdd").onclick = async () => {
   const code = document.getElementById("cCode").value.trim().toUpperCase();
@@ -66,10 +75,10 @@ document.getElementById("btnAdd").onclick = async () => {
   const phone = document.getElementById("cPhone").value.trim();
   if (!code || !name) return showMsg("msg", "客戶編號和客戶名稱必填", "err");
   try {
-    await setData("customers", code, { code, name, phone });   // 同編號 = 修改，不會重複
+    await setData("customers", code, { code, name, phone });
     showMsg("msg", "已儲存客戶 " + code, "ok");
     ["cCode", "cName", "cPhone"].forEach(id => document.getElementById(id).value = "");
-    load();
+    await load();
   } catch (err) {
     showMsg("msg", errorText(err), "err");
   }
