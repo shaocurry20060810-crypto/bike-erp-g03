@@ -32,7 +32,8 @@ export const PAGES = [
   { file: "customers.html", label: "客戶主檔", roles: null },
   { file: "products.html",  label: "產品主檔", roles: ["admin", "production"] },
   // { file: "orders.html",   label: "接單",     roles: ["admin", "sales"] },
-  { file: "members.html",   label: "會員管理", roles: ["admin"] }
+  { file: "members.html",   label: "會員管理", roles: ["admin"] },
+  { file: "orders.html", label: "訂單管理", roles: ["admin", "sales", "production"] }
 ];
 
 export let currentUser = null;      // Firebase 登入的使用者
