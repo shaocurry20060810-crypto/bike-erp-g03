@@ -10,187 +10,25 @@
 <header id="appHeader"></header>
 <main>
   <section class="card">
-    <h2>建立訂單</h2>
-    <div class="row">
-      <div><label for="oNo">訂單編號 *</label><input id="oNo" placeholder="ORD-20261227-01"></div>
-      <div><label for="oCustomer">客戶 *</label><select id="oCustomer"></select></div>
-      <div><label for="oNote">備註</label><input id="oNote" placeholder="交期要求 / 出貨備註"></div>
-    </div>
-
-    <div class="row">
-      <div><label for="itemSku">產品料號</label><select id="itemSku"></select></div>
-      <div><label for="itemQty">數量</label><input id="itemQty" type="number" min="1" step="1" value="1"></div>
-      <div style="align-self:flex-end">
-        <button id="btnAddItem" type="button" class="secondary">加入明細</button>
-      </div>
-    </div>
-
+    <h2>訂單管理</h2>
+    <div id="msg" class="msg"></div>
     <div class="table-wrap"><table>
-      <thead><tr><th>料號</th><th>品名</th><th>數量</th><th>單價</th><th>小計</th><th></th></tr></thead>
-      <tbody id="draftBody"><tr><td colspan="6">尚未加入明細</td></tr></tbody>
+      <thead><tr><th>單號</th><th>客戶</th><th>金額</th><th>狀態</th></tr></thead>
+      <tbody id="list"></tbody>
     </table></div>
-
-    <p id="draftTotal">訂單合計：0 元</p>
-    <button id="btnCreateOrder" type="button">送出訂單（扣庫存＋佔用額度）</button>
-    <div id="formMsg" class="msg"></div>
-  </section>
-
-  <section class="card">
-    <div class="section-head">
-      <h2>訂單清單</h2>
-      <input id="qOrder" placeholder="搜尋單號、客戶或料號">
-    </div>
-    <div class="table-wrap"><table>
-      <thead><tr><th>單號</th><th>客戶</th><th>明細摘要</th><th>總金額</th><th>狀態</th><th>操作</th></tr></thead>
-      <tbody id="ordersBody"></tbody>
-    </table></div>
-    <div id="listMsg" class="msg"></div>
   </section>
 </main>
-
 <script type="module">
-import {
-  requirePage, listData, createOrderWithTransaction, cancelOrderWithTransaction,
-  showMsg, esc, errorText
-} from "./common.js";
-
-await requirePage({ roles: ["admin", "sales", "production"] });
-
-const params = new URLSearchParams(location.search);
-const presetCustomerId = params.get("customerId") || "";
-const presetOrderId = params.get("orderId") || "";
-
-let customers = [];
-let products = [];
-let orders = [];
-let draftItems = [];
-
-const $ = id => document.getElementById(id);
-const fmt = n => Number(n || 0).toLocaleString();
-
-function renderDraft() {
-  const body = $("draftBody");
-  if (!draftItems.length) {
-    body.innerHTML = '<tr><td colspan="6">尚未加入明細</td></tr>';
-    $("draftTotal").textContent = "訂單合計：0 元";
-    return;
-  }
-  body.innerHTML = draftItems.map((it, idx) => `
-    <tr>
-      <td>${esc(it.sku)}</td>
-      <td>${esc(it.name)}</td>
-      <td>${it.qty}</td>
-      <td>${fmt(it.unitPrice)}</td>
-      <td>${fmt(it.subtotal)}</td>
-      <td><button type="button" class="small danger" data-rm="${idx}">移除</button></td>
-    </tr>`).join("");
-  const total = draftItems.reduce((s, x) => s + x.subtotal, 0);
-  $("draftTotal").textContent = `訂單合計：${fmt(total)} 元`;
-  body.querySelectorAll("[data-rm]").forEach(btn => {
-    btn.onclick = () => {
-      draftItems.splice(Number(btn.dataset.rm), 1);
-      renderDraft();
-    };
-  });
+import { requirePage, listData, showMsg, esc, errorText } from "./common.js";
+await requirePage();
+try {
+  const rows = await listData("orders");
+  document.getElementById("list").innerHTML = rows.map(o =>
+    `<tr><td>${esc(o.code || o.id)}</td><td>${esc(o.customerName || o.customerId || "-")}</td><td>${esc(o.totalAmount ?? 0)}</td><td>${esc(o.status || "pending")}</td></tr>`
+  ).join("") || '<tr><td colspan="4">目前沒有訂單</td></tr>';
+} catch (err) {
+  showMsg("msg", errorText(err), "err");
 }
-
-function renderOrders() {
-  const q = $("qOrder").value.trim().toLowerCase();
-  const rows = orders.filter(o => {
-    if (presetOrderId && !q && o.id !== presetOrderId && o.orderNo !== presetOrderId) return false;
-    if (!q) return true;
-    const itemsText = (o.items || []).map(i => `${i.sku} ${i.name}`).join(" ");
-    return [o.orderNo, o.id, o.customerId, o.customerName, itemsText].join(" ").toLowerCase().includes(q);
-  });
-
-  $("ordersBody").innerHTML = rows.map(o => {
-    const summary = (o.items || []).map(i => `${i.sku}×${i.qty}`).join("、");
-    const canCancel = o.status !== "cancelled";
-    return `
-      <tr>
-        <td>${esc(o.orderNo || o.id)}</td>
-        <td>${esc(o.customerName || o.customerId)}</td>
-        <td>${esc(summary)}</td>
-        <td>${fmt(o.totalAmount)}</td>
-        <td>${esc(o.status || "confirmed")}</td>
-        <td>
-          ${canCancel ? `<button type="button" class="small danger" data-cancel="${esc(o.id)}">取消訂單</button>` : "-"}
-        </td>
-      </tr>`;
-  }).join("") || '<tr><td colspan="6">查無訂單</td></tr>';
-
-  document.querySelectorAll("[data-cancel]").forEach(btn => {
-    btn.onclick = async () => {
-      if (!confirm("確定取消此訂單？系統會回補庫存並扣回已用信用額度。")) return;
-      try {
-        await cancelOrderWithTransaction(btn.dataset.cancel);
-        showMsg("listMsg", "已取消訂單並回補庫存", "ok");
-        await reloadAll();
-      } catch (err) {
-        showMsg("listMsg", errorText(err), "err");
-      }
-    };
-  });
-}
-
-async function reloadAll() {
-  [customers, products, orders] = await Promise.all([
-    listData("customers", "code"),
-    listData("products", "code"),
-    listData("orders", "createdAt", "desc")
-  ]);
-
-  $("oCustomer").innerHTML = customers.map(c =>
-    `<option value="${esc(c.id)}">${esc(c.code)} - ${esc(c.name)}（可用額度 ${fmt(Math.max(0, Number(c.creditLimit || 0) - Number(c.usedCredit || 0)))}）</option>`
-  ).join("");
-  if (presetCustomerId) $("oCustomer").value = presetCustomerId;
-
-  const activeProducts = products.filter(p => (p.status || "active") === "active");
-  $("itemSku").innerHTML = activeProducts.map(p =>
-    `<option value="${esc(p.code)}">${esc(p.code)} - ${esc(p.name)}（庫存 ${Number(p.stock ?? 0)} / ${fmt(p.price)} 元）</option>`
-  ).join("");
-
-  renderOrders();
-}
-
-$("btnAddItem").onclick = () => {
-  const sku = $("itemSku").value;
-  const qty = Number($("itemQty").value || 0);
-  const p = products.find(x => x.code === sku);
-  if (!p || qty <= 0) return showMsg("formMsg", "請選擇產品並輸入大於 0 的數量", "err");
-  const unitPrice = Number(p.price || 0);
-  const existing = draftItems.find(x => x.sku === sku);
-  if (existing) {
-    existing.qty += qty;
-    existing.subtotal = existing.qty * existing.unitPrice;
-  } else {
-    draftItems.push({ sku, name: p.name, qty, unitPrice, subtotal: qty * unitPrice });
-  }
-  renderDraft();
-};
-
-$("btnCreateOrder").onclick = async () => {
-  const orderNo = $("oNo").value.trim().toUpperCase() || `ORD-${Date.now().toString().slice(-6)}`;
-  const customerId = $("oCustomer").value;
-  const note = $("oNote").value.trim();
-  if (!customerId) return showMsg("formMsg", "請先建立並選擇客戶", "err");
-  if (!draftItems.length) return showMsg("formMsg", "請至少加入一筆訂單明細", "err");
-
-  try {
-    const res = await createOrderWithTransaction({ orderNo, customerId, items: draftItems, note });
-    showMsg("formMsg", `已建立訂單 ${res.orderNo}（合計 ${fmt(res.totalAmount)} 元）`, "ok");
-    draftItems = [];
-    $("oNo").value = "";
-    $("oNote").value = "";
-    renderDraft();
-    await reloadAll();
-  } catch (err) {
-    showMsg("formMsg", errorText(err), "err");
-  }
-};
-
-$("qOrder").oninput = renderOrders;
-reloadAll().catch(err => showMsg("listMsg", errorText(err), "err"));
 </script>
 </body>
 </html>
