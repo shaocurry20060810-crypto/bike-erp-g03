@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>庫存異動｜自行車零件廠 ERP</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="loading">
+<header id="appHeader"></header>
+<main>
+  <section class="card">
+    <h2>庫存盤點／手動調整</h2>
+    <div class="row">
+      <div><label for="iSku">產品料號 *</label><select id="iSku"></select></div>
+      <div><label for="iStock">實盤庫存 *</label><input id="iStock" type="number" min="0" value="0"></div>
+      <div><label for="iReason">調整原因</label><input id="iReason" placeholder="月盤差異 / 報廢"></div>
+    </div>
+    <button id="btnAdj" type="button">更新庫存並記帳</button>
+    <div id="msg" class="msg"></div>
+  </section>
+  <section class="card">
+    <h2>庫存異動明細</h2>
+    <div class="table-wrap"><table>
+      <thead><tr><th>料號</th><th>類型</th><th>異動量</th><th>單據/說明</th><th>操作者</th></tr></thead>
+      <tbody id="list"></tbody>
+    </table></div>
+  </section>
+</main>
+<script type="module">
+import { requirePage, setData, getData, listData, showMsg, esc, errorText } from "./common.js";
+await requirePage({ roles: ["admin", "production"] });
+const $ = id => document.getElementById(id);
+
+async function load() {
+  const products = await listData("products", "code");
+  $("iSku").innerHTML = products.map(p => `<option value="${esc(p.code)}">${esc(p.code)} - ${esc(p.name)}（現存 ${Number(p.stock || 0)}）</option>`).join("");
+  const logs = await listData("inventory_logs");
+  $("list").innerHTML = logs.map(l => `<tr>
+    <td>${esc(l.sku)}</td><td>${esc(l.type)}</td><td>${Number(l.diff || 0) > 0 ? "+" : ""}${Number(l.diff || 0)}</td>
+    <td>${esc(l.refNo || "")} ${esc(l.note || "")}</td><td>${esc(l.createdBy || l.updatedBy || "")}</td></tr>`).join("")
+    || '<tr><td colspan="5">目前沒有異動紀錄</td></tr>';
+}
+
+$("btnAdj").onclick = async () => {
+  const sku = $("iSku").value;
+  const nextStock = Number($("iStock").value || 0);
+  if (!sku || nextStock < 0) return showMsg("msg", "請輸入有效庫存", "err");
+  try {
+    const p = await getData("products", sku);
+    const diff = nextStock - Number(p?.stock || 0);
+    await setData("products", sku, { stock: nextStock });
+    await setData("inventory_logs", `ADJ-${Date.now()}`, {
+      sku, type: "盤點調整", diff, refNo: "ADJ", note: $("iReason").value.trim()
+    });
+    showMsg("msg", `已更新 ${sku} 庫存為 ${nextStock}`, "ok");
+    $("iReason").value = "";
+    load();
+  } catch (e) { showMsg("msg", errorText(e), "err"); }
+};
+load().catch(e => showMsg("msg", errorText(e), "err"));
+</script>
+</body>
+</html>

@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>採購進貨｜自行車零件廠 ERP</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="loading">
+<header id="appHeader"></header>
+<main>
+  <section class="card">
+    <h2>新增採購進貨單</h2>
+    <div class="row">
+      <div><label for="pNo">進貨單號 *</label><input id="pNo" placeholder="PO-001"></div>
+      <div><label for="pSupplier">供應商 *</label><input id="pSupplier" placeholder="大甲鍛造廠"></div>
+      <div><label for="pSku">產品料號 *</label><select id="pSku"></select></div>
+    </div>
+    <div class="row">
+      <div><label for="pQty">進貨數量 *</label><input id="pQty" type="number" min="1" value="10"></div>
+      <div><label for="pCost">進貨單價</label><input id="pCost" type="number" min="0" value="0"></div>
+      <div><label for="pNote">備註</label><input id="pNote" placeholder="批號 / 驗收備註"></div>
+    </div>
+    <button id="btnSave" type="button">入庫並儲存進貨單</button>
+    <div id="msg" class="msg"></div>
+  </section>
+  <section class="card">
+    <h2>進貨紀錄</h2>
+    <div class="table-wrap"><table>
+      <thead><tr><th>單號</th><th>供應商</th><th>料號</th><th>數量</th><th>單價</th><th>備註</th><th>建立者</th></tr></thead>
+      <tbody id="list"></tbody>
+    </table></div>
+  </section>
+</main>
+<script type="module">
+import { requirePage, setData, getData, listData, showMsg, esc, errorText } from "./common.js";
+await requirePage({ roles: ["admin", "production"] });
+const $ = id => document.getElementById(id);
+let products = [];
+
+async function load() {
+  products = await listData("products", "code");
+  $("pSku").innerHTML = products.map(p => `<option value="${esc(p.code)}">${esc(p.code)} - ${esc(p.name)}（現存 ${Number(p.stock || 0)}）</option>`).join("");
+  const rows = await listData("purchases", "code");
+  $("list").innerHTML = rows.map(r => `<tr>
+    <td>${esc(r.code || r.id)}</td><td>${esc(r.supplier)}</td><td>${esc(r.sku)}</td>
+    <td>${Number(r.qty || 0).toLocaleString()}</td><td>${Number(r.unitCost || 0).toLocaleString()}</td>
+    <td>${esc(r.note)}</td><td>${esc(r.createdBy || r.updatedBy || "")}</td></tr>`).join("")
+    || '<tr><td colspan="7">目前沒有進貨紀錄</td></tr>';
+}
+
+$("btnSave").onclick = async () => {
+  const code = $("pNo").value.trim().toUpperCase();
+  const supplier = $("pSupplier").value.trim();
+  const sku = $("pSku").value;
+  const qty = Number($("pQty").value || 0);
+  const unitCost = Number($("pCost").value || 0);
+  if (!code || !supplier || !sku || qty <= 0) return showMsg("msg", "單號、供應商、料號與數量必填", "err");
+  try {
+    const prod = await getData("products", sku);
+    if (!prod) return showMsg("msg", "找不到產品料號", "err");
+    await setData("purchases", code, { code, supplier, sku, qty, unitCost, note: $("pNote").value.trim() });
+    await setData("products", sku, { stock: Number(prod.stock || 0) + qty });
+    await setData("inventory_logs", `${code}-${Date.now()}`, {
+      sku, type: "進貨入庫", diff: qty, refNo: code, note: supplier
+    });
+    showMsg("msg", `已入庫 ${sku} +${qty}`, "ok");
+    $("pNo").value = ""; $("pSupplier").value = ""; $("pNote").value = "";
+    load();
+  } catch (e) { showMsg("msg", errorText(e), "err"); }
+};
+load().catch(e => showMsg("msg", errorText(e), "err"));
+</script>
+</body>
+</html>
