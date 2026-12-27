@@ -40,7 +40,7 @@ const $ = id => document.getElementById(id);
 let customers = [], products = [], quotes = [];
 
 function updateSummary() {
-  const p = products.find(x => x.code === $("qProd").value);
+  const p = products.find(x => (x.code || x.id) === $("qProd").value);
   const qty = Number($("qQty").value || 0);
   const price = Number($("qPrice").value || 0);
   const cost = Number(p?.stdCost || 0);
@@ -55,9 +55,12 @@ async function load() {
     listData("products", "code"),
     listData("quotes", "code")
   ]);
-  $("qCust").innerHTML = customers.map(c => `<option value="${esc(c.id)}">${esc(c.code)} - ${esc(c.name)}</option>`).join("");
-  $("qProd").innerHTML = products.map(p => `<option value="${esc(p.code)}">${esc(p.code)} - ${esc(p.name)}</option>`).join("");
-  const firstProd = products.find(p => p.code === $("qProd").value);
+  $("qCust").innerHTML = customers.map(c => `<option value="${esc(c.id)}">${esc(c.code || c.id)} - ${esc(c.name || "")}</option>`).join("");
+  $("qProd").innerHTML = products.map(p => {
+    const sku = p.code || p.id;
+    return `<option value="${esc(sku)}">${esc(sku)} - ${esc(p.name || "")}</option>`;
+  }).join("");
+  const firstProd = products.find(p => (p.code || p.id) === $("qProd").value);
   if (firstProd && !$("qPrice").value) $("qPrice").value = Number(firstProd.price || 0);
   updateSummary();
 
@@ -73,18 +76,21 @@ async function load() {
       const q = quotes.find(x => (x.code || x.id) === btn.dataset.convert);
       if (!q) return;
       const orderCode = `ORD-${q.code || q.id}`;
+      const due = new Date();
+      due.setDate(due.getDate() + 14);
       try {
         await setData("orders", orderCode, {
           code: orderCode,
           customerId: q.customerId,
           customerName: q.customerName,
-          status: "pending",
+          dueDate: due.toISOString().slice(0, 10),
+          status: "booked",
           note: `由報價單 ${q.code || q.id} 轉入`,
           items: [{ sku: q.sku, name: q.productName || q.sku, qty: Number(q.qty || 1), price: Number(q.unitPrice || 0), subtotal: Number(q.totalAmount || 0) }],
           totalAmount: Number(q.totalAmount || 0)
         });
         await setData("quotes", q.code || q.id, { status: "已轉訂單" });
-        showMsg("msg", `已轉成訂單 ${orderCode}`, "ok");
+        showMsg("msg", `已轉成訂單 ${orderCode}（已接單）`, "ok");
         load();
       } catch (e) { showMsg("msg", errorText(e), "err"); }
     };
@@ -92,7 +98,7 @@ async function load() {
 }
 
 $("qProd").onchange = () => {
-  const p = products.find(x => x.code === $("qProd").value);
+  const p = products.find(x => (x.code || x.id) === $("qProd").value);
   if (p) $("qPrice").value = Number(p.price || 0);
   updateSummary();
 };
@@ -106,7 +112,7 @@ $("btnSave").onclick = async () => {
   const unitPrice = Number($("qPrice").value || 0);
   if (!code || !customerId || !sku || qty <= 0) return showMsg("msg", "單號、客戶、產品與數量必填", "err");
   const cust = customers.find(c => c.id === customerId);
-  const prod = products.find(p => p.code === sku);
+  const prod = products.find(p => (p.code || p.id) === sku);
   try {
     await setData("quotes", code, {
       code, customerId, customerName: cust?.name || customerId,
